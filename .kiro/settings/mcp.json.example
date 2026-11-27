@@ -1,0 +1,20 @@
+{
+  "mcpServers": {
+    "cisco-email": {
+      "command": "uv",
+      "args": [
+        "run",
+        "--system-certs",
+        "--directory",
+        "RUTA/A/cisco-email-mcp",
+        "python",
+        "server.py"
+      ],
+      "env": {
+        "CISCO_ENV_FILE": "${USERPROFILE}/mcp/secrets/cisco-email-mcp/cisco-email.env"
+      },
+      "disabled": false,
+      "autoApprove": []
+    }
+  }
+}

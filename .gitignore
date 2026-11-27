@@ -1,0 +1,19 @@
+# Secretos
+.env
+.env.*
+!.env.example
+secrets/
+
+# Configuración MCP real de cada usuario
+.kiro/settings/mcp.json
+
+# Entornos y dependencias
+.venv/
+venv/
+node_modules/
+__pycache__/
+*.pyc
+
+# Sistema y editores
+.DS_Store
+Thumbs.db
