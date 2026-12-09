@@ -183,7 +183,8 @@ def to_cisco_ts(value: str) -> str:
     dt = datetime.fromisoformat(v)
     if dt.tzinfo is None:
         dt = dt.replace(tzinfo=timezone.utc)
-    return dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+    # La API de AsyncOS solo acepta segundos 00 y microsegundos 000.
+    return dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:00.000Z")
 
 
 def window(start: str | None, end: str | None, hours_back: int = 24) -> tuple[str, str]:
@@ -434,8 +435,8 @@ def _post_filter(items: list[Any], verdict: str | None, url: str | None) -> list
 async def get_cluster_health() -> dict[str, Any]:
     """Estado de salud del SMA y de cada nodo del clúster ESA (solo lectura, en paralelo).
 
-    Consulta GET /sma/api/v2.0/version en el SMA y GET /esa/api/v2.0/version en cada ESA
-    de ESA_CLUSTER_URLS, más sondas opcionales de sistema/colas. Un nodo caído o con timeout
+    Consulta Message Tracking (limit=1) en el SMA y sondas /esa/api/v2.0/* en cada ESA
+    de ESA_CLUSTER_URLS. Un nodo caído o con timeout
     se reporta sin interrumpir al resto.
     """
     try:
@@ -459,13 +460,24 @@ async def get_cluster_health() -> dict[str, Any]:
     async def sma_check():
         if not s.sma_url:
             return {"ok": False, "error": "Falta SMA_URL."}
-        _, r = await probe("version", s.sma_url, "/sma/api/v2.0/version", s.sma_user, s.sma_pass)
-        return r
+        # /sma/api/v2.0/version no existe en AsyncOS; se usa una consulta mínima que sí existe.
+        st, en = window(None, None, hours_back=1)
+        try:
+            await api_get(s.sma_url, "/sma/api/v2.0/message-tracking/messages", s.sma_user, s.sma_pass, s,
+                          {"startDate": st, "endDate": en, "searchOption": "messages", "ciscoHost": "All_Hosts", "limit": 1})
+            return {"ok": True}
+        except Exception as e:  # noqa: BLE001
+            return {"ok": False, "error": e.to_dict() if isinstance(e, ApiError) else str(e)}
 
     async def esa_check(base: str):
         res = await asyncio.gather(*[probe(k, base, p, s.esa_user, s.esa_pass) for k, p in esa_probes.items()])
         d = dict(res)
-        return {"node": base, "reachable": d["version"]["ok"], "probes": d}
+        # shortcut: "reachable" = el equipo contestó por HTTP (cualquier código salvo 401/403/sin respuesta); las rutas ESA no están verificadas, cambiar si se confirma un endpoint de salud.
+        answered = any(
+            v["ok"] or (isinstance(v.get("error"), dict) and v["error"].get("http_status") not in (None, 401, 403))
+            for v in d.values()
+        )
+        return {"node": base, "reachable": answered, "probes": d}
 
     sma, *nodes = await asyncio.gather(sma_check(), *[esa_check(u) for u in s.esa_urls])
     return {
